@@ -12,8 +12,8 @@
         <text class="sub">{{ row.prcName }}</text>
       </view>
       <view class="card block">
-        <view class="line"><text>{{ row.mode === 'time' ? t('record.hourLine') : t('record.qtyLine') }}</text><text>{{ fmtQty(row.hours || row.reportQty) }}</text></view>
         <AuditFlow v-if="showFlow" :row="row" />
+        <view class="line"><text>{{ row.mode === 'time' ? t('record.hourLine') : t('record.qtyLine') }}</text><text>{{ fmtQty(row.hours || row.reportQty) }}</text></view>
         <view v-if="row.mode === 'time' && auditText" class="line">
           <text>{{ t('record.auditStatus') }}</text>
           <text :class="auditClass">{{ auditText }}</text>
@@ -41,7 +41,7 @@
         <view v-if="canWithdraw" class="danger-btn" :class="{ 'is-disabled': acting }" @click="withdraw">{{ t('record.withdraw') }}</view>
         <view v-if="canEdit" class="btn-primary" :class="{ 'is-disabled': acting }" @click="edit">{{ t('record.edit') }}</view>
       </view>
-      <view class="ghost-btn again" @click="again">{{ t('record.again') }}</view>
+      <view v-if="repeatable" class="ghost-btn again" @click="again">{{ t('record.again') }}</view>
     </view>
   </view>
 </template>
@@ -50,19 +50,23 @@
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import NavBar from '@/components/NavBar.vue'
+import AuditFlow from '@/components/AuditFlow.vue'
+import { composeMyTasks, taskIdOf } from '@/services/taskCompose'
 import { t } from '@/i18n'
-import { fmtQty } from '@/utils/format'
+import { fmtQty, isFinished } from '@/utils/format'
 import { go } from '@/utils/nav'
 import { lineWage, money, readRecord, rememberRecord, removeTimeReport, showWage } from '@/utils/wage'
-import AuditFlow from '@/components/AuditFlow.vue'
 import { ackAuditNotices, auditState, parseOrigRemark, parseRejectReason } from '@/utils/auditNotice'
 import { withdrawDispatchReport, withdrawTimeReport } from '@/api/mes/workReport'
 import { useUserStore } from '@/store/user'
-import type { WorkReportRecord } from '@/types/mes'
+import { useReportContext } from '@/store/reportContext'
+import type { MyTask, WorkReportRecord } from '@/types/mes'
 
 const user = useUserStore()
+const ctx = useReportContext()
 const row = ref<WorkReportRecord | null>(null)
 const acting = ref(false)
+const repeatable = ref<MyTask | null>(null)
 /** 审核流转：计件与计时都展示（已审核 / 待审核 / 已驳回 / 已撤回） */
 const showFlow = computed(() => {
   if (!row.value) return false
@@ -118,37 +122,49 @@ const canEdit = computed(() => {
 })
 onShow(() => {
   row.value = readRecord()
+  repeatable.value = null
   const current = row.value
   if (current?.reportNo && auditState(current) === 'audited') {
     ackAuditNotices([current.reportNo])
   }
+  if (current?.wtNo && current.empNo) {
+    void composeMyTasks({ pageNo: 1, pageSize: 30, wtNo: current.wtNo, empNo: user.empNo, isLeader: user.isLeader && !user.isOwnScope })
+      .then((result) => {
+        if (row.value !== current) return
+        const task = result.list.find((item) => item.id === taskIdOf(current))
+        if (task && !isFinished(task.finishFlag) && (current.mode === 'time' ? task.pendingQty > 0 : task.pendingQty >= 1)) {
+          repeatable.value = task
+        }
+      })
+      .catch(() => {})
+  }
 })
 const taskQuery = (record: WorkReportRecord, mode: string, edit: boolean) => {
-  const id = [record.wtNo, record.woNo || '', record.goodsId ?? '', record.prcCode || '', record.woBorSno || '', record.empNo || ''].join('|')
+  const id = taskIdOf(record)
   const editFlag = edit ? '&edit=1' : ''
-  return `/pages/report/index?id=${encodeURIComponent(id)}&wtNo=${encodeURIComponent(record.wtNo)}&mode=${mode}${editFlag}`
+  return `/pages/report/index?id=${encodeURIComponent(id)}&wtNo=${encodeURIComponent(record.wtNo)}&mode=${mode}&exact=1${editFlag}`
 }
 const again = () => {
-  if (!row.value) return
+  if (!row.value || !repeatable.value) return
   const mode = row.value.mode === 'time' ? 'time' : 'piece'
   go(taskQuery(row.value, mode, false))
 }
 const edit = () => {
-  if (!row.value || acting.value) return
+  if (!row.value || acting.value || !canEdit.value) return
   rememberRecord(row.value)
   const mode = row.value.mode === 'time' ? 'time' : 'piece'
   go(taskQuery(row.value, mode, true))
 }
 const withdraw = () => {
   const current = row.value
-  if (!current || acting.value) return
+  if (!current || acting.value || !canWithdraw.value) return
   uni.showModal({
     title: t('record.withdraw'),
     content: current.mode === 'time' ? t('record.withdrawTimeAsk') : t('record.withdrawAsk'),
     confirmText: t('record.withdraw'),
     cancelText: t('common.cancel'),
     success: async (res) => {
-      if (!res.confirm) return
+      if (!res.confirm || acting.value) return
       acting.value = true
       try {
         if (current.mode === 'time') {
@@ -163,6 +179,7 @@ const withdraw = () => {
         } else {
           await withdrawDispatchReport(current.reportNo, { mine: user.isOwnScope })
         }
+        ctx.invalidateTasks()
         uni.showToast({ title: t('record.withdrawn'), icon: 'none' })
         setTimeout(() => uni.navigateBack(), 400)
       } catch (e: any) {

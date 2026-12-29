@@ -19,3 +19,17 @@ export function isWholeQuantity(value: unknown) {
   const parsed = Number(value)
   return Number.isSafeInteger(parsed) && parsed >= 0
 }
+
+export const BATCH_TASK_LIMIT = 20
+
+
+export const wholeQuantityLimit = (max: number) =>
+  Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(max)))
+
+export const wholeQuantityInput = (input: unknown, previous: number, max = Number.MAX_SAFE_INTEGER) => {
+  const raw = String(input ?? '')
+  const parsed = Number(raw)
+  return /^\d*$/.test(raw) && isWholeQuantity(parsed)
+    ? (raw === '' ? '' : String(Math.min(parsed, wholeQuantityLimit(max))))
+    : (previous === 0 ? '' : String(previous))
+}

@@ -17,10 +17,18 @@ export const nowText = () => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
 }
 
-export const todayPrefix = () => {
-  const d = new Date()
+export const todayPrefix = (d = new Date()) => {
   const p = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+export const matchesDispatchPeriod = (value: string | undefined, period: string, now = new Date()) => {
+  const days = period === 'today' ? 1 : Number(period)
+  if (days !== 1 && days !== 7 && days !== 30) return true
+  const from = new Date(now)
+  from.setDate(from.getDate() - days + 1)
+  const day = String(value ?? '').slice(0, 10)
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= todayPrefix(from) && day <= todayPrefix(now)
 }
 
 export const greeting = () => {

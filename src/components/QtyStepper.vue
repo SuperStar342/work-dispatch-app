@@ -1,22 +1,18 @@
 <template>
   <view class="step">
     <view class="btn" @click="change(-1)">−</view>
-    <input class="val" type="text" inputmode="numeric" pattern="[0-9]*" :value="modelValue" @input="onInput" />
+    <WholeQuantityField class="val" :model-value="modelValue" :max="max" @update:model-value="emit('update:modelValue', $event)" />
     <view class="btn plus" @click="change(1)">+</view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { normalizeWholeQuantity, syncWholeQuantityInput } from '@/utils/quantity'
+import { wholeQuantityLimit } from '@/utils/quantity'
+import WholeQuantityField from './WholeQuantityField.vue'
 
-const props = defineProps<{ modelValue: number }>()
+const props = defineProps<{ modelValue: number; max: number }>()
 const emit = defineEmits(['update:modelValue'])
-const change = (d: number) => emit('update:modelValue', normalizeWholeQuantity(Number(props.modelValue || 0) + d))
-const onInput = (e: any) => {
-  const value = normalizeWholeQuantity(e.detail.value)
-  emit('update:modelValue', value)
-  return syncWholeQuantityInput(e, value)
-}
+const change = (d: number) => emit('update:modelValue', Math.min(wholeQuantityLimit(props.max), Math.max(0, props.modelValue + d)))
 </script>
 
 <style lang="scss" scoped>

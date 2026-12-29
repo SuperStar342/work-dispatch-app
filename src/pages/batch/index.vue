@@ -3,12 +3,12 @@
     <NavBar :title="t('batch.title')" />
     <view class="summary card">
       <text>{{ t('batch.selected', { n: selected.length }) }}</text>
-      <text>{{ t('batch.picked', { name: process?.prcName || t('batch.one') }) }}</text>
+      <text>{{ t('task.batchLimit') }}</text>
     </view>
     <view class="steps">
-      <text :class="{ on: step === 1 }">{{ t('batch.step1') }}</text>
-      <text :class="{ on: step === 2 }">{{ t('batch.step2') }}</text>
-      <text :class="{ on: step === 3 }">{{ t('batch.step3') }}</text>
+      <text v-if="!user.isOwnScope" :class="{ on: step === 1 }">{{ t('batch.pick') }}</text>
+      <text :class="{ on: step === 2 }">{{ t('batch.selectTasks') }}</text>
+      <text :class="{ on: step === 3 }">{{ t('batch.enterQty') }}</text>
     </view>
 
     <view v-if="step === 1" class="body">
@@ -26,13 +26,15 @@
     <view v-if="step === 2" class="body">
       <view class="bar">
         <text>{{ t('batch.choose', { a: selected.length, b: candidates.length }) }}</text>
-        <text class="link" @click="toggleAll">{{ t('batch.all') }}</text>
+        <text v-if="candidates.length" class="link" @click="toggleAll">{{ t(allSelected ? 'batch.clear' : candidates.length > limit ? 'batch.first20' : 'batch.all') }}</text>
       </view>
+      <EmptyState v-if="!ctx.loading && !candidates.length" :title="t('batch.none')" :desc="tx(ctx.error)" />
       <view v-for="row in candidates" :key="row.id" class="card row" @click="toggle(row.id)">
         <view class="check" :class="{ on: selected.includes(row.id) }" />
         <view class="grow">
           <text class="code">{{ row.wtNo }}</text>
-          <text class="d">{{ fmtQty(row.fnQty) }} / {{ fmtQty(row.planQty) }} · {{ row.empName }}</text>
+          <text class="d">{{ taskLabel(row) }}</text>
+          <text class="d">{{ t('batch.pending', { n: fmtQty(row.pendingQty) }) }} · {{ row.empName }}</text>
         </view>
       </view>
     </view>
@@ -42,23 +44,16 @@
       <view v-for="row in selectedTasks" :key="row.id" class="card qty-row">
         <view>
           <text class="code">{{ row.wtNo }}</text>
+          <text class="d">{{ taskLabel(row) }}</text>
           <text class="d">{{ t('batch.pending', { n: fmtQty(row.pendingQty) }) }}</text>
         </view>
-        <input
-          class="q"
-          type="text"
-          inputmode="numeric"
-          pattern="[0-9]*"
-          :aria-label="`${row.wtNo} ${t('batch.qty')}`"
-          :value="qtyMap[row.id]"
-          @input="(e: any) => setQty(row.id, e, row.pendingQty)"
-        />
+        <WholeQuantityField v-model="qtyMap[row.id]" class="q" :disabled="submitting" :max="row.pendingQty" />
       </view>
     </view>
 
     <view class="dock dual">
-      <view v-if="step === 1" class="ghost-btn" @click="back">{{ t('common.cancel') }}</view>
-      <view v-else class="ghost-btn" @click="step -= 1">{{ t('batch.prev') }}</view>
+      <view v-if="step === 1 || (step === 2 && user.isOwnScope)" class="ghost-btn" @click="back">{{ t('common.cancel') }}</view>
+      <view v-else class="ghost-btn" @click="previous">{{ t('batch.prev') }}</view>
       <view class="btn-primary" :class="{ 'is-disabled': submitting }" @click="next">
         {{ step < 3 ? t('batch.next') : submitting ? t('report.submitting') : t('report.submit') }}
       </view>
@@ -68,27 +63,34 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onLoad } from '@dcloudio/uni-app'
 import NavBar from '@/components/NavBar.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import WholeQuantityField from '@/components/WholeQuantityField.vue'
 import { useUserStore } from '@/store/user'
 import { useReportContext } from '@/store/reportContext'
 import { submitDispatchReportBatch } from '@/api/mes/workReport'
-import { fmtQty, nowText } from '@/utils/format'
+import { fmtQty, matchesDispatchPeriod, nowText } from '@/utils/format'
 import { back } from '@/utils/nav'
-import { t } from '@/i18n'
+import { t, tx } from '@/i18n'
 import { playReportSound, unlockReportSound } from '@/utils/sound'
-import { normalizeWholeQuantity, syncWholeQuantityInput } from '@/utils/quantity'
+import { BATCH_TASK_LIMIT, wholeQuantityLimit } from '@/utils/quantity'
+import { isTimeWage } from '@/utils/wage'
+import type { MyTask } from '@/types/mes'
 
 const user = useUserStore()
 const ctx = useReportContext()
-const step = ref(1)
+const step = ref(!user.isOwnScope ? 1 : 2)
+const period = ref('all')
+const limit = BATCH_TASK_LIMIT
 const process = ref<{ prcCode: string; prcName: string; count: number } | null>(null)
 const selected = ref<string[]>([])
 const qtyMap = reactive<Record<string, number>>({})
 const submitting = ref(false)
 
-const pending = computed(() => ctx.tasks.filter((t) => t.pendingQty > 0))
+const pending = computed(() => ctx.tasks.filter((task) =>
+  task.pendingQty >= 1 && !isTimeWage(task.pWageType) && matchesDispatchPeriod(task.wtDate, period.value)
+))
 const processes = computed(() => {
   const map = new Map<string, { prcCode: string; prcName: string; count: number }>()
   pending.value.forEach((t) => {
@@ -98,35 +100,39 @@ const processes = computed(() => {
   })
   return [...map.values()].sort((a, b) => b.count - a.count)
 })
-const candidates = computed(() => pending.value.filter((t) => t.prcCode === process.value?.prcCode))
+const candidates = computed(() => !user.isOwnScope ? pending.value.filter((t) => t.prcCode === process.value?.prcCode) : pending.value)
 const selectedTasks = computed(() => candidates.value.filter((t) => selected.value.includes(t.id)))
+const allSelected = computed(() => selected.value.length > 0 && selected.value.length === Math.min(candidates.value.length, limit))
+const taskLabel = (task: MyTask) => [task.woNo, task.goodsName, task.prcName || task.prcCode].filter(Boolean).join(' · ')
 
 const pickProcess = (p: any) => {
   process.value = p
-  selected.value = pending.value.filter((t) => t.prcCode === p.prcCode).map((t) => t.id)
+  selected.value = candidates.value.slice(0, limit).map((t) => t.id)
   step.value = 2
 }
 const toggle = (id: string) => {
-  selected.value = selected.value.includes(id) ? selected.value.filter((x) => x !== id) : [...selected.value, id]
+  if (selected.value.includes(id)) selected.value = selected.value.filter((x) => x !== id)
+  else if (selected.value.length >= limit) uni.showToast({ title: t('batch.limit'), icon: 'none' })
+  else selected.value = [...selected.value, id]
 }
 const toggleAll = () => {
-  selected.value = selected.value.length === candidates.value.length ? [] : candidates.value.map((t) => t.id)
+  selected.value = allSelected.value ? [] : candidates.value.slice(0, limit).map((t) => t.id)
 }
-const setQty = (id: string, e: any, max: number) => {
-  qtyMap[id] = normalizeWholeQuantity(e.detail.value, max)
-  return syncWholeQuantityInput(e, qtyMap[id])
+const previous = () => {
+  if (!submitting.value) step.value -= 1
 }
 
 const next = async () => {
+  if (submitting.value || ctx.loading) return
   if (step.value === 1) {
     if (!process.value) return uni.showToast({ title: t('batch.needProcess'), icon: 'none' })
     step.value = 2
     return
   }
   if (step.value === 2) {
-    if (!selected.value.length) return uni.showToast({ title: t('batch.needOrder'), icon: 'none' })
+    if (!selectedTasks.value.length) return uni.showToast({ title: t('batch.needOrder'), icon: 'none' })
     selectedTasks.value.forEach((t) => {
-      qtyMap[t.id] = normalizeWholeQuantity(t.pendingQty)
+      if (qtyMap[t.id] == null) qtyMap[t.id] = wholeQuantityLimit(t.pendingQty)
     })
     step.value = 3
     return
@@ -153,6 +159,7 @@ const next = async () => {
       reportMethod: '移动批量报工',
     }
   })
+  if (payloads.length > limit) return uni.showToast({ title: t('batch.limit'), icon: 'none' })
   submitting.value = true
   unlockReportSound()
   try {
@@ -160,10 +167,8 @@ const next = async () => {
     if (data.successCount > 0) ctx.invalidateTasks()
     ctx.setLastResult({
       reportNo: (data.reportNos || []).join('、'),
-      reportQty: payloads.reduce((s, p) => s + p.reportQty, 0),
-      workerFnQty: data.successCount,
-      workerPendingQty: data.failCount,
-      wtNo: t('batch.result', { ok: data.successCount, fail: data.failCount }),
+      batch: data,
+      reportQty: data.failCount === 0 ? payloads.reduce((s, p) => s + p.reportQty, 0) : undefined,
       prcName: process.value?.prcName,
     })
     if (data.successCount > 0) playReportSound()
@@ -175,7 +180,8 @@ const next = async () => {
   }
 }
 
-onShow(() => {
+onLoad((q) => {
+  period.value = String(q?.date || 'all')
   if (user.token) ctx.load({ empNo: user.empNo, isLeader: user.isLeader && !user.isOwnScope, pageSize: 20 })
 })
 </script>

@@ -29,15 +29,15 @@
     </view>
 
     <view class="stats">
-      <view class="stat card" @click="goTab('/pages/task/index?filter=todo')">
+      <view class="stat card" @click="goTab('/pages/task/index?filter=todo&date=today')">
         <text class="sk">{{ t('home.statTodo') }}</text>
         <text class="sv warn">{{ todoCount }}</text>
       </view>
-      <view class="stat card" @click="goTab('/pages/task/index?filter=run')">
+      <view class="stat card" @click="goTab('/pages/task/index?filter=run&date=today')">
         <text class="sk">{{ t('home.statRun') }}</text>
         <text class="sv run">{{ runCount }}</text>
       </view>
-      <view class="stat card" @click="goTab('/pages/task/index?filter=done')">
+      <view class="stat card" @click="goTab('/pages/task/index?filter=done&date=today')">
         <text class="sk">{{ t('home.statDone') }}</text>
         <text class="sv ok">{{ doneCount }}</text>
       </view>
@@ -64,18 +64,14 @@
       </view>
     </view>
 
-    <!--
-    暂时关闭扫码报工、批量报工和异常上报入口，保留页面与路由便于后续恢复。
-    <view class="links">
-      <text @click="go('/pages/scan/index')">{{ t('home.scan') }}</text>
-      <text @click="go('/pages/batch/index')">{{ t('home.batch') }}</text>
-      <text @click="go('/pages/exception/index')">{{ t('home.exception') }}</text>
-    </view>
-    -->
-
     <view class="sec">
-      <text class="sec-title">{{ t('home.todayTasks') }}</text>
-      <text class="more" @click="goTab('/pages/task/index')">{{ t('home.taskCount', { n: list.length }) }}</text>
+      <view class="sec-heading">
+        <text class="sec-title">{{ t('home.todayTasks') }}</text>
+        <text class="more" @click="goTab('/pages/task/index?date=today')">{{ t('home.taskCount', { n: pendingToday.length }) }}</text>
+      </view>
+      <button class="btn-primary batch-button" @click="go('/pages/batch/index?date=today')">
+        {{ t('batch.title') }}
+      </button>
     </view>
 
     <view v-if="ctx.loading && !list.length" class="pad">{{ t('common.loading') }}</view>
@@ -94,7 +90,7 @@ import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '@/store/user'
 import { useReportContext } from '@/store/reportContext'
 import { getReportRecords, getTimeRecords } from '@/api/mes/workReport'
-import { fmtQty, todayPrefix } from '@/utils/format'
+import { fmtQty, matchesDispatchPeriod, todayPrefix } from '@/utils/format'
 import { go, goTab } from '@/utils/nav'
 import { getToken } from '@/utils/auth'
 import AppTabBar from '@/components/AppTabBar.vue'
@@ -110,10 +106,13 @@ const ctx = useReportContext()
 const todayQty = ref(0)
 const records = ref<WorkReportRecord[]>([])
 
-const list = computed(() => ctx.tasks.filter((task) => task.pendingQty > 0).slice(0, 8))
-const todoCount = computed(() => ctx.tasks.filter((task) => task.status === '待开始').length)
-const runCount = computed(() => ctx.tasks.filter((task) => task.status === '生产中').length)
-const doneCount = computed(() => ctx.tasks.filter((task) => task.status === '已完成').length)
+const currentDay = ref(new Date())
+const todayTasks = computed(() => ctx.tasks.filter((task) => matchesDispatchPeriod(task.wtDate, 'today', currentDay.value)))
+const pendingToday = computed(() => todayTasks.value.filter((task) => task.pendingQty > 0 || Number(task.pendingAuditQty) > 0))
+const list = computed(() => pendingToday.value.slice(0, 8))
+const todoCount = computed(() => todayTasks.value.filter((task) => task.status === '待开始').length)
+const runCount = computed(() => todayTasks.value.filter((task) => task.status === '生产中').length)
+const doneCount = computed(() => todayTasks.value.filter((task) => task.status === '已完成').length)
 
 const timeRecords = ref<any[]>([])
 
@@ -170,6 +169,7 @@ const deltaText = computed(() => {
 })
 
 const load = async (force = false) => {
+  currentDay.value = new Date()
   const scoped = user.isOwnScope
   let noticeRows: WorkReportRecord[] = []
   // 计时报工：服务端数据优先
@@ -395,18 +395,30 @@ onPullDownRefresh(async () => {
   font-size: 22rpx;
   opacity: 0.9;
 }
-.links {
-  margin: 20rpx 8rpx 8rpx;
-  display: flex;
-  gap: 28rpx;
-  color: var(--color-text-secondary);
-  font-size: 24rpx;
+.batch-button {
+  flex: none;
+  margin: 0;
+  height: 80rpx;
+  min-height: 40px;
+  padding: 0 28rpx;
+  font-size: 26rpx;
+  white-space: nowrap;
+}
+.batch-button::after {
+  border: 0;
 }
 .sec {
-  margin: 12rpx 0 16rpx;
+  margin: 20rpx 0 16rpx;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
+  gap: 16rpx;
+}
+.sec-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4rpx 12rpx;
 }
 .sec-title {
   font-size: 32rpx;

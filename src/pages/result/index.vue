@@ -2,13 +2,14 @@
   <view class="page result">
     <view class="card panel">
       <view class="ok">✓</view>
-      <text class="h">{{ result?.edited ? t('record.editSaved') : t('result.ok') }}</text>
+      <text class="h">{{ result?.batch ? t('batch.result', { ok: result.batch.successCount, fail: result.batch.failCount }) : result?.edited ? t('record.editSaved') : t('result.ok') }}</text>
       <text class="no">{{ result?.reportNo || '--' }}</text>
-      <view class="kpis">
+      <view v-if="result?.reportQty != null" class="kpis">
         <view><text>{{ t('result.this') }}</text><text class="n">{{ fmtQty(result?.reportQty) }}</text></view>
         <view v-if="result?.workerFnQty != null"><text>{{ t('result.sum') }}</text><text class="n">{{ fmtQty(result?.workerFnQty) }}</text></view>
         <view v-if="result?.workerPendingQty != null"><text>{{ t('result.left') }}</text><text class="n">{{ fmtQty(result?.workerPendingQty) }}</text></view>
       </view>
+      <text v-for="(error, i) in result?.batch?.errors" :key="i" class="batch-error">{{ error.message }}</text>
       <text v-if="showWage && result?.wage != null" class="meta">¥ {{ Number(result.wage).toFixed(2) }}</text>
       <text class="meta">{{ result?.wtNo }} {{ result?.prcName }}</text>
     </view>
@@ -83,5 +84,11 @@ const goRecords = () => goTab('/pages/record/index')
   display: block;
   margin-top: 24rpx;
   color: var(--color-text-secondary);
+}
+.batch-error {
+  display: block;
+  margin-top: 12rpx;
+  color: #b91c1c;
+  overflow-wrap: anywhere;
 }
 </style>

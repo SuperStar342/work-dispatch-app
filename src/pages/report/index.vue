@@ -24,7 +24,7 @@
           <view><text>{{ t('report.doneQty') }}</text><text class="n">{{ fmtQty(task.fnQty) }}</text></view>
           <view><text>{{ t('report.left') }}</text><text class="n remain">{{ fmtQty(task.pendingQty) }}</text></view>
         </view>
-        <ReportProgress labeled :done="task.fnQty" :total="task.planQty || task.wtQty" />
+        <ReportProgress labeled :done="task.fnQty" :pending="task.pendingAuditQty" :total="task.planQty || task.wtQty" />
         <EmpSwitcher
           :visible="user.isLeader && !user.isOwnScope"
           :workers="workers"
@@ -36,15 +36,7 @@
 
       <view v-if="mode === 'piece'" class="card block">
         <text class="h">{{ t('report.qty') }}</text>
-        <input
-          class="qty"
-          type="text"
-          inputmode="numeric"
-          pattern="[0-9]*"
-          :aria-label="t('report.qty')"
-          :value="reportQty"
-          @input="onQty"
-        />
+        <WholeQuantityField class="qty" :model-value="reportQty" :max="maxQty" @update:model-value="onQty" />
         <view class="chips">
           <QtyChips :chips="[10, 20, 50]" @add="addQty" />
           <view class="custom" @click="fillMax">{{ t('report.custom') }}</view>
@@ -84,7 +76,7 @@
         </view>
         <view v-else class="timer" @click="toggleTimer">{{ timing ? t('report.timing', { n: elapsedText }) : t('report.timer') }}</view>
         <text class="h">{{ t('report.hours') }}</text>
-        <input class="qty" type="digit" :value="hours" @input="onHours" />
+        <WholeQuantityField v-model="hours" class="qty" :disabled="timing" />
         <view v-if="showWage" class="fee">
           <view class="row est"><text>{{ t('report.estimate') }}</text><text class="estn">¥ {{ money(timeWage) }}</text></view>
         </view>
@@ -94,7 +86,7 @@
       <view v-if="mode === 'piece'" class="card block">
         <view class="row">
           <text class="h">{{ t('report.defect') }}</text>
-          <QtyStepper v-model="defectQty" />
+          <QtyStepper v-model="defectQty" :max="reportQty" />
         </view>
         <input v-if="defectQty > 0" :key="'defect-' + locale" v-model="defectReason" class="input" :placeholder="t('report.defectPh')" />
       </view>
@@ -120,6 +112,7 @@ import NavBar from '@/components/NavBar.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import QtyChips from '@/components/QtyChips.vue'
 import QtyStepper from '@/components/QtyStepper.vue'
+import WholeQuantityField from '@/components/WholeQuantityField.vue'
 import EmpSwitcher from '@/components/EmpSwitcher.vue'
 import ReportProgress from '@/components/ReportProgress.vue'
 import { useUserStore } from '@/store/user'
@@ -131,7 +124,7 @@ import { fmtQty, nowText } from '@/utils/format'
 import { locale, t } from '@/i18n'
 import { isTimeWage, money, readRecord, saveTimeReport, showWage, taskPrice, touchRecent, updateTimeReport as updateTimeReportLocal } from '@/utils/wage'
 import { playReportSound, unlockReportSound } from '@/utils/sound'
-import { normalizeWholeQuantity, syncWholeQuantityInput } from '@/utils/quantity'
+import { normalizeWholeQuantity, wholeQuantityLimit } from '@/utils/quantity'
 import type { MyTask, WorkReportRecord, WtWorker } from '@/types/mes'
 
 const user = useUserStore()
@@ -159,10 +152,10 @@ let clock = 0
 const originalQty = computed(() => Number(editing.value?.hours || editing.value?.reportQty || 0))
 const maxQty = computed(() => {
   if (!task.value) return 0
-  if (editing.value && mode.value === 'piece') return task.value.pendingQty + originalQty.value
-  return task.value.pendingQty
+  if (editing.value && mode.value === 'piece') return wholeQuantityLimit(task.value.pendingQty + originalQty.value)
+  return wholeQuantityLimit(task.value.pendingQty)
 })
-const blocked = computed(() => submitting.value || !task.value || (mode.value === 'piece' && !editing.value && task.value.pendingQty <= 0))
+const blocked = computed(() => submitting.value || !task.value || (mode.value === 'piece' && !editing.value && maxQty.value <= 0))
 const submitLabel = computed(() => {
   if (submitting.value) return editing.value ? t('report.saving') : t('report.submitting')
   return editing.value ? t('report.save') : t('report.submit')
@@ -186,7 +179,7 @@ const applyTask = (t: MyTask) => {
   task.value = t
   empNo.value = t.empNo
   empName.value = t.empName
-  reportQty.value = normalizeWholeQuantity(t.pendingQty)
+  reportQty.value = wholeQuantityLimit(t.pendingQty)
   defectQty.value = 0
 }
 
@@ -206,24 +199,24 @@ const onEmp = (w: WtWorker) => {
       planQty: w.planQty,
       fnQty: w.fnQty,
       pendingQty: w.pendingQty,
+      pendingAuditQty: w.pendingAuditQty,
     }
-    reportQty.value = normalizeWholeQuantity(w.pendingQty)
+    reportQty.value = wholeQuantityLimit(w.pendingQty)
+    defectQty.value = 0
   }
 }
 
-const onQty = (e: any) => {
-  const value = normalizeWholeQuantity(e.detail.value, maxQty.value)
+const onQty = (value: number) => {
   reportQty.value = value
-  return syncWholeQuantityInput(e, value)
+  defectQty.value = Math.min(defectQty.value, reportQty.value)
 }
 const fillMax = () => {
   if (task.value) reportQty.value = normalizeWholeQuantity(maxQty.value)
 }
 const addQty = (n: number) => {
-  reportQty.value = normalizeWholeQuantity(reportQty.value + n, task.value ? maxQty.value : undefined)
-}
-const onHours = (e: any) => {
-  hours.value = Math.max(0, Number(e.detail.value || 0))
+  const next = reportQty.value + n
+  reportQty.value = task.value ? Math.min(maxQty.value, next) : next
+  defectQty.value = Math.min(defectQty.value, reportQty.value)
 }
 const minutesOf = (hhmm: string) => {
   const [h, m] = hhmm.split(':').map((part) => Number(part) || 0)
@@ -336,9 +329,17 @@ const submitTime = async () => {
 }
 
 const submit = async () => {
-  if (!task.value || submitting.value) return
+  if (!task.value || submitting.value || timing.value) return
   unlockReportSound()
-  if (mode.value === 'time') return submitTime()
+  if (mode.value === 'time') {
+    submitting.value = true
+    try {
+      await submitTime()
+    } finally {
+      submitting.value = false
+    }
+    return
+  }
   if (!editing.value && task.value.pendingQty <= 0) return
   const passQty = Math.max(0, reportQty.value - defectQty.value)
   submitting.value = true
@@ -393,7 +394,8 @@ onLoad(async (q) => {
   if (q?.edit === '1') editing.value = readRecord()
   try {
     const id = decodeURIComponent(String(q?.id || ''))
-    let found = ctx.findTask(id)
+    const exact = q?.exact === '1'
+    let found = exact ? undefined : ctx.findTask(id)
     if (!found && q?.wtNo) {
       const res = await composeMyTasks({
         pageNo: 1,
@@ -402,12 +404,10 @@ onLoad(async (q) => {
         empNo: user.empNo,
         isLeader: user.isLeader && !user.isOwnScope,
       })
-      found =
-        res.list.find((t) => t.id === id) ||
-        res.list.find((t) => t.wtNo === q.wtNo && (!q.prcCode || t.prcCode === q.prcCode)) ||
-        res.list[0]
+      found = res.list.find((t) => t.id === id)
+      if (!found && !id && !exact) found = res.list.find((t) => t.wtNo === q.wtNo && (!q.prcCode || t.prcCode === q.prcCode))
     }
-    if (!found && id) found = ctx.tasks.find((t) => t.wtNo === id)
+    if (!found && id && !exact && !id.includes('|')) found = ctx.tasks.find((t) => t.wtNo === id)
     if (found) {
       applyTask(found)
       touchRecent(found.id)

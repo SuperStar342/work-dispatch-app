@@ -30,9 +30,14 @@
           <text class="slash"> / {{ fmtQty(total) }}</text>
           <text class="pct">{{ percent }}%</text>
         </view>
-        <ReportProgress hide-percent :done="task.fnQty" :total="total" />
+        <ReportProgress hide-percent :done="task.fnQty" :pending="task.pendingAuditQty" :total="total" />
       </view>
-      <view class="act" :class="tone" @click.stop="onAct">{{ actionLabel }}</view>
+      <text v-if="done || waiting" class="act" :class="done ? 'done' : 'wait'">
+        {{ done ? t('status.done') : t('audit.waiting') }}
+      </text>
+      <button v-else class="act report-button" @click.stop="emit('click')">
+        {{ t('status.report') }}
+      </button>
     </view>
   </view>
 </template>
@@ -49,12 +54,8 @@ const props = defineProps<{ task: MyTask }>()
 const emit = defineEmits(['click'])
 
 const total = computed(() => props.task.planQty || props.task.wtQty)
-const done = computed(() => props.task.status === '已完成' || props.task.pendingQty <= 0)
-const tone = computed(() => {
-  if (done.value) return 'done'
-  if (props.task.status === '待开始' || props.task.fnQty <= 0) return 'wait'
-  return 'run'
-})
+const done = computed(() => props.task.status === '已完成')
+const waiting = computed(() => !done.value && props.task.pendingQty <= 0 && Number(props.task.pendingAuditQty) > 0)
 const percent = computed(() => {
   const all = num(total.value)
   if (all <= 0) return 0
@@ -85,16 +86,6 @@ const priceLine = computed(() => {
     : t('task.pricePiece', { n: money(price) })
   return `${left} · ${label}`
 })
-const actionLabel = computed(() => {
-  if (tone.value === 'done') return t('status.done')
-  if (tone.value === 'wait') return t('task.start')
-  return t('status.report')
-})
-
-const onAct = () => {
-  if (done.value) return
-  emit('click')
-}
 </script>
 
 <style lang="scss" scoped>
@@ -249,6 +240,7 @@ const onAct = () => {
   flex: none;
   min-width: 168rpx;
   height: 88rpx;
+  margin: 0;
   padding: 0 28rpx;
   border-radius: 44rpx;
   display: flex;
@@ -262,17 +254,19 @@ const onAct = () => {
   background: #eef1f6;
   color: #4b5563;
 }
-.act.run {
+.report-button {
   background: var(--color-primary);
   color: #fff;
   box-shadow: 0 8rpx 18rpx rgba(78, 136, 243, 0.28);
+}
+.report-button::after {
+  border: 0;
 }
 .act.done {
   background: #f3f4f6;
   color: #9ca3af;
 }
-.act.wait:active,
-.act.run:active {
+.report-button:active {
   opacity: 0.86;
 }
 </style>

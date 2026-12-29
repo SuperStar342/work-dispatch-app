@@ -4,9 +4,9 @@ import { unwrap } from '@/utils/bladeAdapter'
 import type { MyTask, TaskStatus, WtWorker } from '@/types/mes'
 import { isAudited, isFinished, isYesFlag, num } from '@/utils/format'
 
-const mapStatus = (fnQty: number, pendingQty: number): TaskStatus => {
-  if (pendingQty <= 0) return '已完成'
-  if (fnQty <= 0) return '待开始'
+const mapStatus = (fnQty: number, planQty: number, pendingAuditQty: number): TaskStatus => {
+  if (fnQty >= planQty) return '已完成'
+  if (fnQty <= 0 && pendingAuditQty <= 0) return '待开始'
   return '生产中'
 }
 
@@ -16,10 +16,13 @@ export function matchesTaskFilter(status: string, key: string) {
   return status === key
 }
 
-const workerPending = (w: any) => Math.max(0, num(w.planQty) - num(w.fnQty))
+export const taskIdOf = (row: Partial<Pick<MyTask, 'wtNo' | 'woNo' | 'moNo' | 'goodsId' | 'prcCode' | 'woBorSno' | 'empNo'>>) =>
+  [row.wtNo, row.woNo, row.moNo, row.goodsId, row.prcCode, row.woBorSno, row.empNo]
+    .map((value) => String(value ?? '').trim())
+    .join('|')
 
-const taskIdOf = (wtNo: string, w: any) =>
-  `${wtNo}|${w.woNo || ''}|${w.goodsId || ''}|${w.prcCode || ''}|${w.woBorSno || ''}|${w.empNo || ''}`
+const workerPending = (w: any) =>
+  Math.max(0, w.pendingQty == null ? num(w.planQty) - num(w.fnQty) - num(w.pendingAuditQty) : num(w.pendingQty))
 
 const itemKeyOf = (row: any) =>
   `${row.woNo || ''}|${row.moNo || ''}|${row.goodsId || ''}|${row.prcCode || ''}|${row.woBorSno || ''}`
@@ -45,7 +48,7 @@ async function mapWt(wt: any, empNo?: string, isLeader?: boolean): Promise<MyTas
       const fnQty = num(w.fnQty)
       const planQty = num(w.planQty)
       const task: MyTask = {
-        id: taskIdOf(wtNo, w),
+        id: '',
         wtNo,
         woNo: String(w.woNo || item.woNo || ''),
         moNo: String(w.moNo || item.moNo || wt.moNo || ''),
@@ -66,14 +69,16 @@ async function mapWt(wt: any, empNo?: string, isLeader?: boolean): Promise<MyTas
         fnQty,
         planQty,
         pendingQty,
+        pendingAuditQty: num(w.pendingAuditQty),
         wtDate: wt.wtDate || '',
         planEndDate: item.woPlanEndDate || '',
         cFlag: wt.cFlag,
         finishFlag: wt.finishFlag,
         machiningUp: num(item.machiningUp),
         pWageType: String(item.pWageType || w.pWageType || ''),
-        status: mapStatus(fnQty, pendingQty),
+        status: mapStatus(fnQty, planQty, num(w.pendingAuditQty)),
       }
+      task.id = taskIdOf(task)
       return task
     })
     .filter((t) => t.prcCode)
@@ -104,9 +109,9 @@ async function composeOwnTasks(opts: { pageSize?: number; keyword?: string }) {
       const planQty = num(w.planQty)
       const taskNo = String(w.wtNo || w.owtNo || '')
       // 后端已按人员级口径算好剩余量；缺失时退回 planQty - fnQty
-      const pendingQty = w.pendingQty != null ? Math.max(0, num(w.pendingQty)) : Math.max(0, planQty - fnQty)
+      const pendingQty = workerPending(w)
       const task: MyTask = {
-        id: taskIdOf(taskNo, w),
+        id: '',
         wtNo: taskNo,
         woNo: String(w.woNo || ''),
         moNo: String(w.moNo || ''),
@@ -127,6 +132,7 @@ async function composeOwnTasks(opts: { pageSize?: number; keyword?: string }) {
         fnQty,
         planQty,
         pendingQty,
+        pendingAuditQty: num(w.pendingAuditQty),
         wtDate: w.wtDate || '',
         planEndDate: w.planEndDate || '',
         cFlag: w.cFlag,
@@ -135,8 +141,9 @@ async function composeOwnTasks(opts: { pageSize?: number; keyword?: string }) {
         pWageType: String(w.owtNo ? '3' : (w.pWageType || '')),
         owtNo: String(w.owtNo || ''),
         sNo: Number(w.sNo || 1),
-        status: w.status || mapStatus(fnQty, pendingQty),
+        status: mapStatus(fnQty, planQty, num(w.pendingAuditQty)),
       }
+      task.id = taskIdOf(task)
       return task
     })
   return { list, total: list.length, wtCount: new Set(list.map((t) => t.wtNo)).size }
@@ -177,7 +184,8 @@ export function toWorkers(rows: any[]): WtWorker[] {
     deptName: w.deptName,
     planQty: num(w.planQty),
     fnQty: num(w.fnQty),
-    pendingQty: Math.max(0, num(w.planQty) - num(w.fnQty)),
+    pendingQty: workerPending(w),
+    pendingAuditQty: num(w.pendingAuditQty),
     woBorSno: w.woBorSno,
     woNo: w.woNo,
     moNo: w.moNo,

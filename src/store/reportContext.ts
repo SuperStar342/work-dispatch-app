@@ -60,11 +60,11 @@ export const useReportContext = defineStore('reportContext', {
     findTask(id: string) {
       return this.tasks.find((t) => t.id === id)
     },
-    setLastResult(payload: Record<string, any>) {
-      this.lastResult = payload
-    },
     invalidateTasks() {
       this.loadedAt = 0
+    },
+    setLastResult(payload: Record<string, any>) {
+      this.lastResult = payload
     },
   },
 })

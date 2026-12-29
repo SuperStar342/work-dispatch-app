@@ -11,6 +11,13 @@
     <scroll-view scroll-x class="filters" :show-scrollbar="false">
       <view v-for="f in filters" :key="f.key" class="chip" :class="{ on: filter === f.key }" @click="filter = f.key">{{ f.label }}</view>
     </scroll-view>
+    <scroll-view scroll-x class="filters date-filters" :show-scrollbar="false">
+      <view v-for="f in dateFilters" :key="f.key" class="chip" :class="{ on: dateFilter === f.key }" @click="dateFilter = f.key">{{ f.label }}</view>
+    </scroll-view>
+    <view v-if="!picking && !user.isLeader" class="batch-bar">
+      <text class="batch-hint">{{ t('task.batchLimit') }}</text>
+      <button class="batch-action" @click="openBatch">{{ t('batch.title') }}</button>
+    </view>
     <view class="list">
       <view v-if="ctx.loading && !shown.length" class="pad">{{ t('common.loading') }}</view>
       <EmptyState v-else-if="ctx.error" :title="t('home.loadFail')" :desc="tx(ctx.error)" />
@@ -34,6 +41,7 @@ import TaskCard from '@/components/TaskCard.vue'
 import type { MyTask } from '@/types/mes'
 import { locale, t, tx } from '@/i18n'
 import { isTimeWage, recentIds, touchRecent } from '@/utils/wage'
+import { matchesDispatchPeriod } from '@/utils/format'
 
 const statusBar = uni.getSystemInfoSync().statusBarHeight || 20
 const user = useUserStore()
@@ -42,6 +50,13 @@ const filter = ref('all')
 const keyword = ref('')
 const mode = ref<'piece' | 'time'>('piece')
 const picking = ref(false)
+const dateFilter = ref('all')
+const dateFilters = computed(() => [
+  { key: 'all', label: t('task.dateAll') },
+  { key: 'today', label: t('task.dateToday') },
+  { key: '7', label: t('task.date7') },
+  { key: '30', label: t('task.date30') },
+])
 const filters = computed(() => [
   { key: 'all', label: t('filter.all') },
   { key: 'todo', label: t('task.todo') },
@@ -51,7 +66,7 @@ const filters = computed(() => [
 ])
 
 const shown = computed(() => {
-  let rows = ctx.tasks
+  let rows = ctx.tasks.filter((task) => matchesDispatchPeriod(task.wtDate, dateFilter.value))
   if (picking.value) {
     rows = rows.filter((task) => (mode.value === 'time' ? isTimeWage(task.pWageType) : !isTimeWage(task.pWageType)))
   }
@@ -79,6 +94,7 @@ const shown = computed(() => {
 
 const reload = () =>
   ctx.load({ force: true, pageSize: 20, empNo: user.empNo, isLeader: user.isLeader && !user.isOwnScope })
+const openBatch = () => go(`/pages/batch/index?date=${dateFilter.value}`)
 const openTask = (task: MyTask) => {
   touchRecent(task.id)
   const reportMode = isTimeWage(task.pWageType) ? 'time' : 'piece'
@@ -96,6 +112,8 @@ const syncEntry = (q?: Record<string, any>) => {
   })
   const modeQ = fromHash.mode || q?.mode
   const filterQ = fromHash.filter || q?.filter
+  const dateQ = fromHash.date || q?.date
+  if (dateFilters.value.some((option) => option.key === dateQ)) dateFilter.value = String(dateQ)
   if (modeQ === 'time' || modeQ === 'piece') {
     mode.value = modeQ
     picking.value = true
@@ -113,7 +131,6 @@ onLoad((q) => {
 
 onShow(() => {
   if (!getToken()) return uni.reLaunch({ url: '/pages/login/index' })
-  syncEntry()
   reload()
 })
 onPullDownRefresh(async () => {
@@ -161,6 +178,25 @@ onPullDownRefresh(async () => {
 }
 .list {
   padding: 0 24rpx;
+}
+.batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin: 0 24rpx 20rpx;
+  font-size: 24rpx;
+  color: var(--color-text-secondary);
+}
+.batch-action {
+  margin: 0;
+  padding: 0 26rpx;
+  border-radius: 999rpx;
+  color: #fff;
+  background: var(--color-primary);
+  font-size: 26rpx;
+  font-weight: 700;
+  line-height: 64rpx;
 }
 .pad {
   padding: 40rpx;

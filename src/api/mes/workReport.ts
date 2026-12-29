@@ -1,8 +1,8 @@
 import { request } from '@/utils/request'
 import { t } from '@/i18n'
 import { adaptPage, getEnvelope, unwrap } from '@/utils/bladeAdapter'
-import { isWholeQuantity } from '@/utils/quantity'
 import type { DispatchReportBatchResult, DispatchReportPayload, DispatchReportResult } from '@/types/mes'
+import { BATCH_TASK_LIMIT, isWholeQuantity } from '@/utils/quantity'
 
 export function validateDispatchReport(payload: DispatchReportPayload) {
   if (!payload.wtNo) return t('val.wt')
@@ -37,6 +37,7 @@ export async function submitDispatchReport(payload: DispatchReportPayload, opts?
 
 export async function submitDispatchReportBatch(payloads: DispatchReportPayload[], opts?: { mine?: boolean }) {
   if (!payloads.length) throw new Error(t('val.emptyBatch'))
+  if (payloads.length > BATCH_TASK_LIMIT) throw new Error(t('batch.limit'))
   for (const payload of payloads) {
     const err = validateDispatchReport(payload)
     if (err) throw new Error(err)

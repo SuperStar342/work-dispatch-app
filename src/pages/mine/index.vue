@@ -10,16 +10,8 @@
       </view>
     </view>
 
-    <view class="card block">
-      <text class="h">{{ t('mine.bind') }}</text>
-      <text class="tip">{{ t('mine.bindTip') }}</text>
-      <input :key="'emp-' + locale" v-model="empNo" class="input" :placeholder="t('mine.empPh')" />
-      <input :key="'name-' + locale" v-model="empName" class="input" :placeholder="t('mine.namePh')" />
-      <view class="btn-primary" @click="save">{{ t('mine.save') }}</view>
-    </view>
-
     <view class="card menu">
-      <view class="item sound-row" @click="toggleSound">
+      <view class="item" :class="{ 'sound-expanded': soundOn }" @click="toggleSound">
         <view class="item-l">
           <wd-icon name="sound" size="18px" color="#22c55e" />
           <text>{{ t('mine.sound') }}</text>
@@ -28,6 +20,13 @@
       </view>
       <view v-if="soundOn" class="sounds">
         <text v-for="item in soundChoices" :key="item.id" class="chip" :class="{ on: style === item.id }" @click="pickSound(item.id)">{{ item.label }}</text>
+      </view>
+      <view class="item">
+        <view class="item-l">
+          <wd-icon name="translate-bold" size="18px" color="#4e88f3" />
+          <text>{{ t('mine.language') }}</text>
+        </view>
+        <LangSwitch />
       </view>
       <view class="item" @click="go('/pages/stats/index')">
         <view class="item-l">
@@ -50,17 +49,6 @@
         </view>
         <text class="arrow">›</text>
       </view>
-      <view class="item lang-row">
-        <text>{{ t('mine.language') }}</text>
-        <LangSwitch />
-      </view>
-      <view class="item" @click="go('/pages/exception/index')">
-        <view class="item-l">
-          <wd-icon name="warning" size="18px" color="#ef4444" />
-          <text>{{ t('mine.exception') }}</text>
-        </view>
-        <text class="arrow">›</text>
-      </view>
       <view class="item" @click="goTab('/pages/record/index')">
         <view class="item-l">
           <wd-icon name="note" size="18px" color="#4e88f3" />
@@ -68,6 +56,14 @@
         </view>
         <text class="arrow">›</text>
       </view>
+    </view>
+
+    <view class="card block">
+      <text class="h">{{ t('mine.bind') }}</text>
+      <text class="tip">{{ t('mine.bindTip') }}</text>
+      <input :key="'emp-' + locale" v-model="empNo" class="input" :placeholder="t('mine.empPh')" />
+      <input :key="'name-' + locale" v-model="empName" class="input" :placeholder="t('mine.namePh')" />
+      <view class="btn-primary" @click="save">{{ t('mine.save') }}</view>
     </view>
 
     <view class="ghost-btn logout" @click="logout">{{ t('mine.logout') }}</view>
@@ -200,10 +196,8 @@ const logout = () => {
   align-items: center;
   border-bottom: 1rpx solid var(--color-line);
 }
-.lang-row {
-  font-weight: 600;
-}
-.sound-row {
+.sound-expanded,
+.item:last-child {
   border-bottom: none;
 }
 .item-l {

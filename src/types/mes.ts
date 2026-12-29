@@ -22,6 +22,7 @@ export type MyTask = {
   fnQty: number
   planQty: number
   pendingQty: number
+  pendingAuditQty?: number
   /** 派工单日期 */
   wtDate?: string
   /** 工单计划完工日期 */
@@ -135,6 +136,7 @@ export type WtWorker = {
   planQty: number
   fnQty: number
   pendingQty: number
+  pendingAuditQty?: number
   woBorSno?: string
   woNo?: string
   moNo?: string
